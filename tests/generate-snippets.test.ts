@@ -94,6 +94,43 @@ describe('generateTrpcClientSnippet', () => {
   });
 });
 
+describe('subscription snippets', () => {
+  const subscriptionRouter = t.router({
+    onPost: t.procedure
+      .input(z.object({ channel: z.string() }))
+      .subscription(async function* () {}),
+    onTick: t.procedure.subscription(async function* () {})
+  });
+  const routes = collectRoutes(subscriptionRouter);
+
+  test('curl and fetch stream over GET', () => {
+    const route = getRoute(routes, 'onPost');
+    const curl = generateCurlSnippet(route);
+    expect(curl).toContain('curl -N -X GET');
+    expect(curl).toContain('{{BASE_URL}}/onPost?input=');
+    expect(curl).toContain('Accept: text/event-stream');
+
+    const fetchSnippet = generateFetchSnippet(route);
+    expect(fetchSnippet).not.toContain('POST');
+    expect(fetchSnippet).toContain('response.body.pipeThrough');
+  });
+
+  test('tRPC client uses httpSubscriptionLink and valid arguments without input', () => {
+    const snippet = generateTrpcClientSnippet(getRoute(routes, 'onTick'));
+    expect(snippet).toContain('links: [httpSubscriptionLink(');
+    expect(snippet).not.toContain('httpBatchLink');
+    expect(snippet).toContain('client.onTick.subscribe(undefined, {');
+  });
+
+  test('tRPC client sets the superjson transformer on the link', () => {
+    const snippet = generateTrpcClientSnippet(getRoute(routes, 'onPost'), {
+      transformer: 'superjson'
+    });
+    expect(snippet).toContain("import superjson from 'superjson';");
+    expect(snippet).toContain('transformer: superjson })');
+  });
+});
+
 describe('generateSnippets', () => {
   test('returns curl, fetch, and trpcClient snippets together', () => {
     const route = getRoute(collectRoutes(router), 'getUser');

@@ -171,16 +171,13 @@ function getConfiguredBaseUrl() {
 function updateConfigButton() {
   const baseUrl = getConfiguredBaseUrl();
   const configButton = document.getElementById('configButton');
-  const configButtonText = document.getElementById('configButtonText');
   const mobileConfigButton = document.getElementById('mobileConfigButton');
 
   if (baseUrl) {
     configButton.classList.add('configured');
-    configButtonText.textContent = 'Change Base URL';
     mobileConfigButton?.classList.add('configured');
   } else {
     configButton.classList.remove('configured');
-    configButtonText.textContent = 'Configure Base URL';
     mobileConfigButton?.classList.remove('configured');
   }
 }
@@ -190,6 +187,14 @@ function openConfigModal() {
   const input = document.getElementById('baseUrlInput');
 
   input.value = getConfiguredBaseUrl();
+
+  const headersContainer = document.getElementById(GLOBAL_HEADERS_ID);
+  headersContainer.innerHTML = '';
+  const headers = Object.entries(getGlobalHeaders());
+  (headers.length ? headers : [[]]).forEach(([key, value]) =>
+    appendHeaderRow(headersContainer, key, value)
+  );
+
   modal.classList.add('active');
   setTimeout(() => input.focus(), 100);
 }
@@ -199,7 +204,7 @@ function closeConfigModal() {
   modal.classList.remove('active');
 }
 
-function saveBaseUrl() {
+function saveSettings() {
   const input = document.getElementById('baseUrlInput');
   const baseUrl = input.value.trim();
 
@@ -215,7 +220,17 @@ function saveBaseUrl() {
     return;
   }
 
-  localStorage.setItem('trpc-base-url', baseUrl);
+  // Don't pin the default URL when the user only changed headers
+  if (baseUrl === window.TRPC_DEFAULT_BASE_URL) {
+    localStorage.removeItem('trpc-base-url');
+  } else {
+    localStorage.setItem('trpc-base-url', baseUrl);
+  }
+  localStorage.setItem(
+    HEADERS_STORAGE_KEY,
+    JSON.stringify(readHeaderRows(document.getElementById(GLOBAL_HEADERS_ID)))
+  );
+  renderAllGlobalHeaderChips();
   updateConfigButton();
   updateSnippetBaseUrls();
   closeConfigModal();
@@ -262,8 +277,10 @@ updateConfigButton();
 updateSnippetBaseUrls();
 
 // Header management functions
-function addHeader(routeId) {
-  const container = document.getElementById('headers-' + routeId);
+const GLOBAL_HEADERS_ID = 'trpc-global-headers';
+const HEADERS_STORAGE_KEY = 'trpc-docs-headers';
+
+function appendHeaderRow(container, key = '', value = '') {
   const headerRow = document.createElement('div');
   headerRow.className = 'header-row';
   headerRow.innerHTML = `
@@ -273,7 +290,17 @@ function addHeader(routeId) {
       <span class="iconify" data-icon="mdi:close" style="width: 16px; height: 16px;"></span>
     </button>
   `;
+  headerRow.querySelector('[data-type="key"]').value = key;
+  headerRow.querySelector('[data-type="value"]').value = value;
   container.appendChild(headerRow);
+}
+
+function addHeader(routeId) {
+  appendHeaderRow(document.getElementById('headers-' + routeId));
+}
+
+function addGlobalHeader() {
+  appendHeaderRow(document.getElementById(GLOBAL_HEADERS_ID));
 }
 
 function removeHeader(button) {
@@ -287,8 +314,7 @@ function removeHeader(button) {
   }
 }
 
-function getHeaders(routeId) {
-  const container = document.getElementById('headers-' + routeId);
+function readHeaderRows(container) {
   const headers = {};
   container.querySelectorAll('.header-row').forEach(row => {
     const key = row.querySelector('[data-type="key"]').value.trim();
@@ -300,58 +326,76 @@ function getHeaders(routeId) {
   return headers;
 }
 
-function saveHeaders(routeId) {
-  const headers = getHeaders(routeId);
-  localStorage.setItem('trpc-docs-headers', JSON.stringify(headers));
-
-  const saveBtn = document.getElementById('save-btn-' + routeId);
-  saveBtn.classList.add('saved');
-  saveBtn.innerHTML = `
-    <span class="iconify" data-icon="mdi:check" style="width: 14px; height: 14px;"></span>
-    Saved!
-  `;
-
-  setTimeout(() => {
-    saveBtn.classList.remove('saved');
-    saveBtn.innerHTML = `
-      <span class="iconify" data-icon="mdi:content-save" style="width: 14px; height: 14px;"></span>
-      Save Headers
-    `;
-  }, 2000);
+function getGlobalHeaders() {
+  try {
+    return JSON.parse(localStorage.getItem(HEADERS_STORAGE_KEY)) || {};
+  } catch (e) {
+    return {};
+  }
 }
 
-function loadHeaders(routeId) {
-  const saved = localStorage.getItem('trpc-docs-headers');
-  if (!saved) {
-    alert('No saved headers found');
-    return;
+// Names (lowercased) of the global headers switched off for one endpoint
+function getDisabledHeaders(routeId) {
+  try {
+    return new Set(JSON.parse(localStorage.getItem('trpc-disabled-headers-' + routeId)) || []);
+  } catch (e) {
+    return new Set();
   }
+}
 
-  const headers = JSON.parse(saved);
-  const container = document.getElementById('headers-' + routeId);
+function toggleGlobalHeader(routeId, name) {
+  const disabled = getDisabledHeaders(routeId);
+  const key = name.toLowerCase();
+  if (!disabled.delete(key)) disabled.add(key);
+  localStorage.setItem('trpc-disabled-headers-' + routeId, JSON.stringify([...disabled]));
+  renderGlobalHeaderChips(routeId);
+}
 
-  // Clear existing headers
+function renderGlobalHeaderChips(routeId) {
+  const container = document.getElementById('trpc-chips-' + routeId);
+  const names = Object.keys(getGlobalHeaders());
+  const disabled = getDisabledHeaders(routeId);
   container.innerHTML = '';
+  if (names.length === 0) return;
 
-  // Add saved headers
-  Object.entries(headers).forEach(([key, value]) => {
-    const headerRow = document.createElement('div');
-    headerRow.className = 'header-row';
-    headerRow.innerHTML = `
-      <input type="text" class="header-input" placeholder="Header name" data-type="key" value="${escapeHtml(key)}">
-      <input type="text" class="header-input" placeholder="Header value" data-type="value" value="${escapeHtml(value)}">
-      <button class="btn-icon" onclick="removeHeader(this)" title="Remove header">
-        <span class="iconify" data-icon="mdi:close" style="width: 16px; height: 16px;"></span>
-      </button>
-    `;
-    container.appendChild(headerRow);
+  const label = document.createElement('span');
+  label.className = 'global-headers-label';
+  label.textContent = 'Global:';
+  container.appendChild(label);
+
+  names.forEach(name => {
+    const enabled = !disabled.has(name.toLowerCase());
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'global-header-chip';
+    chip.textContent = name;
+    chip.title = enabled
+      ? 'Sent to this endpoint. Click to turn off.'
+      : 'Not sent to this endpoint. Click to turn on.';
+    chip.setAttribute('aria-pressed', String(enabled));
+    chip.onclick = () => toggleGlobalHeader(routeId, name);
+    container.appendChild(chip);
   });
-
-  // Add one empty row if no headers loaded
-  if (container.children.length === 0) {
-    addHeader(routeId);
-  }
 }
+
+function renderAllGlobalHeaderChips() {
+  document
+    .querySelectorAll('.global-headers')
+    .forEach(container => renderGlobalHeaderChips(container.dataset.route));
+}
+
+// Endpoint headers override global ones. Header names are case-insensitive.
+function getRequestHeaders(routeId) {
+  const disabled = getDisabledHeaders(routeId);
+  const merged = new Map();
+  [
+    ...Object.entries(getGlobalHeaders()).filter(([key]) => !disabled.has(key.toLowerCase())),
+    ...Object.entries(readHeaderRows(document.getElementById('headers-' + routeId)))
+  ].forEach(([key, value]) => merged.set(key.toLowerCase(), [key, value]));
+  return Object.fromEntries(merged.values());
+}
+
+renderAllGlobalHeaderChips();
 
 // ── Per-endpoint request history ────────────────────────────────
 const MAX_HISTORY_ENTRIES = 10;
@@ -488,6 +532,7 @@ function replayHistoryEntry(routeId, index) {
   const type = dropdown ? dropdown.dataset.type : '';
   if (dropdown) dropdown.style.display = 'none';
 
+  stopSubscription(routeId);
   testEndpoint(routeId, path, type);
 }
 
@@ -616,13 +661,165 @@ function validateAgainstSchema(data, schema, path) {
   return issues;
 }
 
+// ── Subscriptions (server-sent events) ─────────────────────────
+const MAX_STREAM_EVENTS = 100;
+const activeSubscriptions = {};
+
+function stopSubscription(routeId) {
+  activeSubscriptions[routeId]?.abort();
+  delete activeSubscriptions[routeId];
+}
+
+function parseServerSentEvent(block) {
+  const message = { event: 'message', data: '', id: '' };
+  let hasFields = false;
+  block.split(/\r?\n/).forEach(line => {
+    const match = /^(event|data|id): ?(.*)$/.exec(line);
+    if (match) {
+      message[match[1]] = match[2];
+      hasFields = true;
+    }
+  });
+  return hasFields ? message : null;
+}
+
+function parseEventData(data) {
+  if (!data) return undefined;
+  const parsed = JSON.parse(data);
+  return window.TRPC_TRANSFORMER === 'superjson' && parsed && typeof parsed === 'object'
+    ? parsed.json
+    : parsed;
+}
+
+// EventSource can't send custom headers, so the stream is read with fetch
+async function runSubscription(routeId, url, headers, inputData) {
+  const responseContainer = document.getElementById('response-' + routeId);
+  const testBtn = document.getElementById('test-btn-' + routeId);
+  const controller = new AbortController();
+  activeSubscriptions[routeId] = controller;
+
+  testBtn.disabled = false;
+  testBtn.innerHTML = `
+    <span class="iconify" data-icon="mdi:stop" style="width: 18px; height: 18px;"></span>
+    Stop
+  `;
+
+  const events = [];
+  let response = null;
+  let outcome = 'Connection closed';
+  let ok = true;
+
+  const render = () => {
+    responseContainer.innerHTML = `
+      <div class="response-status ${ok ? 'success' : 'error'}">
+        <span class="iconify" data-icon="mdi:${ok ? 'access-point' : 'alert-circle'}" style="width: 16px; height: 16px;"></span>
+        ${escapeHtml(outcome)}
+      </div>
+      <div class="response-block">
+        <pre>${escapeHtml(events.join('\n\n'))}</pre>
+      </div>
+    `;
+    responseContainer.style.display = 'block';
+  };
+  const addEvent = text => {
+    events.push(text);
+    if (events.length > MAX_STREAM_EVENTS) events.shift();
+  };
+  const fail = (label, details) => {
+    ok = false;
+    outcome = label;
+    addEvent(details);
+  };
+
+  try {
+    response = await fetch(url, {
+      method: 'GET',
+      headers: { ...headers, Accept: 'text/event-stream' },
+      signal: controller.signal
+    });
+
+    if (!(response.headers.get('content-type') || '').includes('text/event-stream')) {
+      fail(`Error (${response.status} ${response.statusText})`, await response.text());
+    } else {
+      outcome = 'Streaming';
+      render();
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let finished = false;
+
+      while (!finished) {
+        const { value, done } = await reader.read();
+        if (done) {
+          outcome = 'Connection closed';
+          break;
+        }
+
+        buffer += decoder.decode(value, { stream: true });
+        const blocks = buffer.split(/\r?\n\r?\n/);
+        buffer = blocks.pop();
+
+        for (const block of blocks) {
+          const message = parseServerSentEvent(block);
+          if (!message) continue;
+
+          if (message.event === 'return') {
+            outcome = 'Completed';
+            finished = true;
+            break;
+          }
+          if (message.event === 'serialized-error') {
+            const error = parseEventData(message.data);
+            const status = error?.data?.httpStatus;
+            fail(status ? `Error (${status})` : 'Error', JSON.stringify(error, null, 2));
+            finished = true;
+            break;
+          }
+          if (message.event === 'message') {
+            const data = JSON.stringify(parseEventData(message.data), null, 2) ?? 'undefined';
+            addEvent(message.id ? `id: ${message.id}\n${data}` : data);
+          }
+        }
+
+        if (!finished && activeSubscriptions[routeId] === controller) render();
+      }
+
+      if (finished) await reader.cancel();
+    }
+  } catch (error) {
+    if (!controller.signal.aborted) fail('Request Failed', error.message);
+  }
+  // An aborted read can either throw or just end the stream
+  if (controller.signal.aborted) outcome = 'Stopped';
+
+  saveRequestHistory(routeId, {
+    timestamp: Date.now(),
+    input: inputData,
+    status: response ? response.status : null,
+    statusText: outcome,
+    ok: ok && response !== null
+  });
+
+  // A replay may have started a newer stream that now owns the panel
+  const current = activeSubscriptions[routeId];
+  if (current && current !== controller) return;
+  delete activeSubscriptions[routeId];
+  render();
+}
+
 async function testEndpoint(routeId, path, type) {
   const responseContainer = document.getElementById('response-' + routeId);
   const testBtn = document.getElementById('test-btn-' + routeId);
   const inputField = document.getElementById('input-' + routeId);
 
+  if (activeSubscriptions[routeId]) {
+    activeSubscriptions[routeId].abort();
+    return;
+  }
+
   // Get headers
-  const headers = getHeaders(routeId);
+  const headers = getRequestHeaders(routeId);
   headers['Content-Type'] = 'application/json';
 
   // Get input data
@@ -671,8 +868,8 @@ async function testEndpoint(routeId, path, type) {
       return;
     }
 
-    // Use GET for queries, POST for mutations
-    const method = type === 'query' ? 'GET' : 'POST';
+    // Use POST for mutations, GET for queries and subscriptions
+    const method = type === 'mutation' ? 'POST' : 'GET';
     let url = `${baseUrl}/${path}`;
 
     // For GET requests, append input as query parameter
@@ -692,6 +889,11 @@ async function testEndpoint(routeId, path, type) {
       url = `${url}?${params}`;
     } else if (method === 'POST') {
       fetchOptions.body = JSON.stringify(serializedInput);
+    }
+
+    if (type === 'subscription') {
+      await runSubscription(routeId, url, headers, inputData);
+      return;
     }
 
     const response = await fetch(url, fetchOptions);
@@ -726,7 +928,11 @@ async function testEndpoint(routeId, path, type) {
     if (isSuccess && outputSchemaJson) {
       try {
         const outputSchema = JSON.parse(outputSchemaJson);
-        const issues = validateAgainstSchema(data, outputSchema).slice(0, 20);
+        // The schema describes the procedure's output, not tRPC's { result: { data } } envelope.
+        // superjson responses were already unwrapped above.
+        const output =
+          window.TRPC_TRANSFORMER !== 'superjson' && data && data.result ? data.result.data : data;
+        const issues = validateAgainstSchema(output, outputSchema).slice(0, 20);
         schemaValidationHtml =
           issues.length > 0
             ? `
@@ -797,20 +1003,21 @@ Body: ${method === 'POST' ? JSON.stringify(inputData, null, 2) : 'N/A (sent as q
     `;
     responseContainer.style.display = 'block';
   } finally {
-    // Reset button
-    testBtn.disabled = false;
-    testBtn.innerHTML = `
-      <span class="iconify" data-icon="mdi:send" style="width: 18px; height: 18px;"></span>
-      Send Request
-    `;
+    // Reset button, unless a newer subscription is using it
+    if (!activeSubscriptions[routeId]) {
+      testBtn.disabled = false;
+      testBtn.innerHTML = `
+        <span class="iconify" data-icon="mdi:send" style="width: 18px; height: 18px;"></span>
+        Send Request
+      `;
+    }
   }
 }
 
 // Make functions global
 window.addHeader = addHeader;
 window.removeHeader = removeHeader;
-window.saveHeaders = saveHeaders;
-window.loadHeaders = loadHeaders;
+window.addGlobalHeader = addGlobalHeader;
 window.testEndpoint = testEndpoint;
 window.toggleHistoryDropdown = toggleHistoryDropdown;
 window.replayHistoryEntry = replayHistoryEntry;
@@ -824,7 +1031,7 @@ window.escapeHtml = function (str) {
 // Make config modal functions global
 window.openConfigModal = openConfigModal;
 window.closeConfigModal = closeConfigModal;
-window.saveBaseUrl = saveBaseUrl;
+window.saveSettings = saveSettings;
 
 // Add optional field to JSON input
 window.addOptionalField = function (routeId, fieldName, fieldExample, badgeElement) {

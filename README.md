@@ -41,11 +41,12 @@ router with zero configuration. Not only does it document your API, but it also 
 
 - ⚡️ **Zero Config** - Works out of the box with any tRPC v11 router
 - 🧪 **Interactive Testing** - **Test endpoints directly in the browser with live fetch requests**
+- 📡 **Subscriptions** - Watch server-sent events arrive live in the playground
 - 🔍 **Search & Filter** - Instantly find endpoints with real-time search and smart filters
 - 🎨 **Beautiful UI** - Modern, responsive design with smooth animations
 - 🧠 **Smart Schema Inference** - Automatically extracts types from Zod validators
 - 📝 **Auto-Filled Examples** - Pre-filled JSON with required fields, click to add optional fields
-- 🔐 **Header Management** - Add custom headers (auth tokens, etc.), save and reuse them
+- 🔐 **Header Management** - Set auth tokens once for all endpoints, or add headers per endpoint
 - 📋 **Ready-to-Copy Snippets** - cURL, fetch, and tRPC client code generated for every endpoint
 - ✅ **Response Validation** - Live responses checked against the documented output schema
 - 🕘 **Request History** - Past requests saved per endpoint, replay any of them with one click
@@ -76,12 +77,17 @@ router with zero configuration. Not only does it document your API, but it also 
 **THE FEATURE** - Test your API endpoints directly from the documentation:
 
 - **Live Fetch Requests** - Send real HTTP requests to your API with a single click
-- **Pre-filled Request Bodies** - JSON automatically populated with required fields from schemas
+- **Pre-filled Request Bodies** - JSON automatically populated with required fields from schemas,
+  using values that match their format and limits (email, UUID, URL, minimums, `.default()`, ...)
 - **Optional Fields Manager** - Click badges to instantly add optional fields to your request
 - **Custom Headers** - Add authentication tokens, content-types, and custom headers
-- **Header Persistence** - Save common headers (like auth tokens) and reuse them across endpoints
+- **Global Headers** - Enter common headers (like auth tokens) once in settings; they're sent with
+  every request, and can be switched off per endpoint
 - **Real-time Responses** - See formatted JSON responses with status codes and error details
-- **Auto-Method Detection** - Uses GET for queries, POST for mutations automatically
+- **Auto-Method Detection** - Uses GET for queries and subscriptions, POST for mutations
+- **Subscriptions (SSE)** - Events are listed live (last 100) until the stream completes or you
+  click **Stop**. It does not reconnect automatically, and WebSocket-only subscriptions aren't
+  supported
 - **Configurable Endpoint** - Point to localhost, staging, or production with one setting
 - **Debug Information** - Shows full request details (URL, headers, body) on errors
 
@@ -106,7 +112,8 @@ example data used to pre-fill the test panel:
 
 - **cURL** - shell command with proper query-string encoding for GET requests
 - **fetch** - plain `fetch()` snippet for browsers or Node
-- **tRPC Client** - typed `@trpc/client` call using `createTRPCClient`
+- **tRPC Client** - typed `@trpc/client` call using `createTRPCClient` (`httpSubscriptionLink` for
+  subscriptions)
 - Automatically respects the `superjson` transformer option, wrapping payloads in `{ json: ... }`
   when enabled
 - Also available programmatically via `generateSnippets()`, `generateCurlSnippet()`,
@@ -286,10 +293,11 @@ Every endpoint in the generated docs includes a **fully functional testing panel
 
 ```typescript
 // Add custom headers for authenticated endpoints:
-// 1. Click "Add Header" button
-// 2. Enter: Authorization | Bearer your-token-here
-// 3. Click "Save Headers" to persist for future requests
-// 4. Use "Load Saved" on other endpoints to reuse headers
+// 1. Click the gear icon (or "Global Headers" on any endpoint)
+// 2. Under "Global headers" enter: Authorization | Bearer your-token-here
+// 3. Click "Save" - the header is now sent with every request and remembered in this browser
+// 4. For a single endpoint, use "Add Header" there; it overrides a global header with the same name
+// 5. To leave a global header out of one endpoint, click its chip there (click again to restore)
 ```
 
 ### Response Handling

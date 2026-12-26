@@ -5,6 +5,37 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.0] - 2026-12-26
+
+### Added
+
+- **Subscriptions in the playground** - subscription procedures can be tested over server-sent
+  events, with live output and a **Stop** button. cURL, fetch and tRPC client snippets stream too.
+- **Global headers** - set headers once in the settings dialog and they're sent with every request.
+  Each endpoint lists them as chips; click one to stop sending it to that endpoint. An endpoint
+  header with the same name overrides the global one.
+- **Valid example values** - examples follow string formats (email, UUID, URL, dates, ...), length
+  and number limits, minimum array sizes, enums and `.default()` values.
+
+### Changed
+
+- Updated development dependencies.
+- The **Configure Base URL** button is now **Settings**.
+- Input schemas now describe what the client sends, so fields with `.default()` are optional.
+- The **Save Headers** and **Load Saved** buttons are replaced by global headers. Previously saved
+  headers become global headers and are sent with every request.
+
+### Fixed
+
+- Response validation no longer reports false mismatches for routers without superjson.
+- All chained `.input()` calls are documented, not only the last one.
+- Titles, names, descriptions, tags and roles are HTML-escaped.
+- Subscriptions no longer use POST in the playground and snippets.
+- The tRPC client snippet sets the superjson transformer, and is valid for subscriptions without
+  input.
+
+---
+
 ## [0.11.0] - 2026-09-23
 
 ### Added

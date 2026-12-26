@@ -1041,6 +1041,47 @@ header h1 {
   border-bottom: 1px solid var(--border-light);
 }
 
+.global-headers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  margin-bottom: 0.5rem;
+}
+
+.global-headers:empty {
+  display: none;
+}
+
+.global-headers-label {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.global-header-chip {
+  padding: 0.1875rem 0.625rem;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  color: var(--text-muted);
+  font-family: 'SF Mono', 'Cascadia Code', 'Fira Code', 'Consolas', monospace;
+  font-size: 0.75rem;
+  text-decoration: line-through;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.global-header-chip[aria-pressed='true'] {
+  background: var(--brand-50);
+  border-color: var(--brand-400);
+  color: var(--brand-600);
+  text-decoration: none;
+}
+
+.global-header-chip[aria-pressed='true']::before {
+  content: '✓ ';
+}
+
 .header-row {
   display: grid;
   grid-template-columns: 1fr 1fr auto;
@@ -1342,34 +1383,6 @@ header h1 {
   height: 10px;
 }
 
-/* ── Save Headers button ─────────────────────────────────────── */
-.save-headers-btn {
-  padding: 0.4375rem 0.875rem;
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  background: var(--bg-secondary);
-  color: var(--text-secondary);
-  font-size: 0.75rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-}
-
-.save-headers-btn:hover {
-  background: var(--success-50);
-  border-color: var(--success-500);
-  color: var(--success-600);
-}
-
-.save-headers-btn.saved {
-  background: var(--success-50);
-  border-color: var(--success-500);
-  color: var(--success-600);
-}
-
 /* ── Response ────────────────────────────────────────────────── */
 .response-container {
   margin-top: 1rem;
@@ -1573,6 +1586,8 @@ header h1 {
   padding: 2rem;
   max-width: 480px;
   width: 100%;
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
   box-shadow: var(--shadow-xl);
   border: 1px solid var(--border-color);
   animation: modalIn 0.2s cubic-bezier(0.4, 0, 0.2, 1);

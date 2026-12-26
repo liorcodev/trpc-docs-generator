@@ -50,17 +50,19 @@ function wrapForWire(input: unknown, transformer?: 'superjson'): unknown {
  */
 export function generateCurlSnippet(route: RouteInfo, options: SnippetOptions = {}): string {
   const placeholder = options.baseUrlPlaceholder ?? DEFAULT_PLACEHOLDER;
-  const method = route.type === 'query' ? 'GET' : 'POST';
+  const method = route.type === 'mutation' ? 'POST' : 'GET';
   const input = parseExample(route.inputExample);
   const wireInput = wrapForWire(input, options.transformer);
   const url = `${placeholder}/${route.path}`;
 
   if (method === 'GET') {
-    if (wireInput !== undefined) {
-      const encoded = encodeURIComponent(JSON.stringify(wireInput));
-      return `curl -X GET '${url}?input=${encoded}' \\\n  -H 'Content-Type: application/json'`;
-    }
-    return `curl -X GET '${url}' \\\n  -H 'Content-Type: application/json'`;
+    // -N disables buffering so subscription events print as they arrive
+    const isStream = route.type === 'subscription';
+    const command = isStream ? 'curl -N -X GET' : 'curl -X GET';
+    const header = isStream ? 'Accept: text/event-stream' : 'Content-Type: application/json';
+    const query =
+      wireInput !== undefined ? `?input=${encodeURIComponent(JSON.stringify(wireInput))}` : '';
+    return `${command} '${url}${query}' \\\n  -H '${header}'`;
   }
 
   if (wireInput !== undefined) {
@@ -75,7 +77,7 @@ export function generateCurlSnippet(route: RouteInfo, options: SnippetOptions = 
  */
 export function generateFetchSnippet(route: RouteInfo, options: SnippetOptions = {}): string {
   const placeholder = options.baseUrlPlaceholder ?? DEFAULT_PLACEHOLDER;
-  const method = route.type === 'query' ? 'GET' : 'POST';
+  const method = route.type === 'mutation' ? 'POST' : 'GET';
   const input = parseExample(route.inputExample);
   const wireInput = wrapForWire(input, options.transformer);
 
@@ -84,6 +86,10 @@ export function generateFetchSnippet(route: RouteInfo, options: SnippetOptions =
       wireInput !== undefined
         ? `const input = ${JSON.stringify(wireInput, null, 2)};\nconst url = '${placeholder}/${route.path}?input=' + encodeURIComponent(JSON.stringify(input));`
         : `const url = '${placeholder}/${route.path}';`;
+
+    if (route.type === 'subscription') {
+      return `${urlLines}\n\nconst response = await fetch(url, {\n  headers: { Accept: 'text/event-stream' }\n});\n\n// Prints the raw server-sent events as they arrive\nconst reader = response.body.pipeThrough(new TextDecoderStream()).getReader();\nwhile (true) {\n  const { value, done } = await reader.read();\n  if (done) break;\n  console.log(value);\n}`;
+    }
 
     return `${urlLines}\n\nconst response = await fetch(url, {\n  method: 'GET',\n  headers: { 'Content-Type': 'application/json' }\n});\n\nconst data = await response.json();\nconsole.log(data);`;
   }
@@ -104,10 +110,17 @@ export function generateTrpcClientSnippet(route: RouteInfo, options: SnippetOpti
   const input = parseExample(route.inputExample);
   const args = input !== undefined ? JSON.stringify(input, null, 2) : '';
 
-  const header = `import { createTRPCClient, httpBatchLink } from '@trpc/client';\nimport type { AppRouter } from './router'; // adjust to your router's type export\n\nconst client = createTRPCClient<AppRouter>({\n  links: [httpBatchLink({ url: '${placeholder}' })]\n});\n\n`;
+  const link = route.type === 'subscription' ? 'httpSubscriptionLink' : 'httpBatchLink';
+  const useSuperjson = options.transformer === 'superjson';
+  const superjsonImport = useSuperjson ? `import superjson from 'superjson';\n` : '';
+  const linkOptions = useSuperjson
+    ? `url: '${placeholder}', transformer: superjson`
+    : `url: '${placeholder}'`;
+
+  const header = `import { createTRPCClient, ${link} } from '@trpc/client';\n${superjsonImport}import type { AppRouter } from './router'; // adjust to your router's type export\n\nconst client = createTRPCClient<AppRouter>({\n  links: [${link}({ ${linkOptions} })]\n});\n\n`;
 
   if (route.type === 'subscription') {
-    return `${header}const subscription = client.${route.path}.subscribe(${args}, {\n  onData(data) {\n    console.log(data);\n  },\n  onError(err) {\n    console.error(err);\n  }\n});`;
+    return `${header}const subscription = client.${route.path}.subscribe(${args || 'undefined'}, {\n  onData(data) {\n    console.log(data);\n  },\n  onError(err) {\n    console.error(err);\n  }\n});`;
   }
 
   const methodName = route.type === 'mutation' ? 'mutate' : 'query';

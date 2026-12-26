@@ -10,7 +10,8 @@ import { generateSnippets } from './generate-snippets.js';
  * @returns HTML string
  */
 export function generateDocsHtml(routes: RouteInfo[], options: DocsGeneratorOptions = {}): string {
-  const { title = 'API Documentation', transformer, defaultBaseURL } = options;
+  const { transformer, defaultBaseURL } = options;
+  const title = escapeHtml(options.title ?? 'API Documentation');
   const groupedRoutes = groupRoutesByPrefix(routes);
 
   return `<!DOCTYPE html>
@@ -26,7 +27,7 @@ export function generateDocsHtml(routes: RouteInfo[], options: DocsGeneratorOpti
 <body>
   <button class="config-button" id="configButton" onclick="openConfigModal()">
     <span class="iconify" data-icon="mdi:cog" style="width: 16px; height: 16px;"></span>
-    <span id="configButtonText">Configure Base URL</span>
+    <span>Settings</span>
   </button>
 
   <button class="scroll-top-btn" id="scrollTopBtn" onclick="window.scrollTo({top:0,behavior:'smooth'})" aria-label="Scroll to top">
@@ -36,7 +37,7 @@ export function generateDocsHtml(routes: RouteInfo[], options: DocsGeneratorOpti
   <div class="config-modal" id="configModal">
     <div class="config-modal-content">
       <div class="config-modal-header">
-        <div class="config-modal-title">Configure tRPC Endpoint</div>
+        <div class="config-modal-title">Settings</div>
         <div class="config-modal-description">
           Set the base URL for your tRPC API endpoint. This is required to test endpoints in the playground.
           Include the full mount path (for example, add <code>/trpc</code> if your server is mounted at <code>/trpc</code>; otherwise use whatever path your server is configured to use).
@@ -55,9 +56,21 @@ export function generateDocsHtml(routes: RouteInfo[], options: DocsGeneratorOpti
           Note: the host must match exactly (e.g. <code>localhost</code> vs <code>127.0.0.1</code>) mixing them can cause CORS/origin errors (Failed to fetch).
         </div>
       </div>
+      <div class="config-form-group">
+        <label class="config-label">Global headers</label>
+        <div id="trpc-global-headers"></div>
+        <button type="button" class="btn-add" onclick="addGlobalHeader()">
+          <span class="iconify" data-icon="mdi:plus" style="width: 14px; height: 14px;"></span>
+          Add Header
+        </button>
+        <div class="config-input-hint">
+          Sent with every request, e.g. <code>Authorization</code>. A header set on an endpoint overrides
+          the global one. Saved in this browser.
+        </div>
+      </div>
       <div class="config-modal-actions">
         <button class="btn-secondary" onclick="closeConfigModal()">Cancel</button>
-        <button class="btn-primary" onclick="saveBaseUrl()">
+        <button class="btn-primary" onclick="saveSettings()">
           <span class="iconify" data-icon="mdi:content-save" style="width: 14px; height: 14px;"></span>
           Save
         </button>
@@ -74,7 +87,7 @@ export function generateDocsHtml(routes: RouteInfo[], options: DocsGeneratorOpti
       </svg>
     </button>
     <span class="mobile-topbar-title">${title}</span>
-    <button class="mobile-topbar-config" id="mobileConfigButton" onclick="openConfigModal()" aria-label="Configure Base URL">
+    <button class="mobile-topbar-config" id="mobileConfigButton" onclick="openConfigModal()" aria-label="Settings">
       <span class="iconify" data-icon="mdi:cog" style="width: 18px; height: 18px;"></span>
     </button>
   </div>
@@ -97,7 +110,7 @@ export function generateDocsHtml(routes: RouteInfo[], options: DocsGeneratorOpti
                 route => `
               <a href="#${route.path.replace(/\./g, '-')}" class="sidebar-link">
                 <span class="link-type-dot dot-${route.type}"></span>
-                ${route.meta?.name ?? route.path.split('.').pop()}
+                ${escapeHtml(String(route.meta?.name ?? route.path.split('.').pop()))}
               </a>
             `
               )
@@ -280,18 +293,18 @@ function generateRouteCard(
          id="${routeId}"
          data-type="${route.type}"
          data-auth="${docs?.auth ? 'true' : 'false'}"
-         data-tags="${(docs?.tags || []).join(',')}"
+         data-tags="${escapeHtml((docs?.tags || []).join(','))}"
          data-search="${escapeHtml(searchableText)}">
       <div class="route-header">
         <span class="method-badge method-${route.type}">${route.type}</span>
         <div class="route-path-info">
-          ${route.meta?.name ? `<span class="route-name">${route.meta.name}</span>` : ''}
+          ${route.meta?.name ? `<span class="route-name">${escapeHtml(String(route.meta.name))}</span>` : ''}
           <span class="route-path">${route.path}</span>
         </div>
         <div class="route-tags">
           ${docs?.auth ? '<span class="tag tag-auth"><span class="iconify" data-icon="mdi:shield-lock" style="vertical-align: -0.125em; margin-right: 0.25rem;"></span>Auth</span>' : ''}
           ${docs?.deprecated ? '<span class="tag tag-deprecated"><span class="iconify" data-icon="mdi:alert" style="vertical-align: -0.125em; margin-right: 0.25rem;"></span>Deprecated</span>' : ''}
-          ${(docs?.tags || []).map(tag => `<span class="tag">${tag}</span>`).join('')}
+          ${(docs?.tags || []).map(tag => `<span class="tag">${escapeHtml(tag)}</span>`).join('')}
         </div>
         <svg class="route-chevron" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M6 9l6 6 6-6"/>
@@ -299,7 +312,7 @@ function generateRouteCard(
       </div>
       <div class="route-body">
         <div class="route-body-inner">
-          ${docs?.description ? `<p class="route-description">${docs.description}</p>` : ''}
+          ${docs?.description ? `<p class="route-description">${escapeHtml(docs.description)}</p>` : ''}
 
           ${
             docs?.auth
@@ -314,7 +327,7 @@ function generateRouteCard(
                 (docs?.roles || []).length > 0
                   ? `
                 <div class="roles-list">
-                  ${(docs?.roles || []).map(role => `<span class="role-badge">${role}</span>`).join(' or ')}
+                  ${(docs?.roles || []).map(role => `<span class="role-badge">${escapeHtml(role)}</span>`).join(' or ')}
                 </div>
               `
                   : ''
@@ -395,6 +408,7 @@ function generateRouteCard(
 
             <div class="headers-manager">
               <label class="test-section-label">Request Headers</label>
+              <div class="global-headers" id="trpc-chips-${routeId}" data-route="${routeId}"></div>
               <div id="headers-${routeId}" class="headers-container">
                 <div class="header-row">
                   <input type="text" class="header-input" placeholder="Header name" data-type="key">
@@ -409,13 +423,9 @@ function generateRouteCard(
                   <span class="iconify" data-icon="mdi:plus" style="width: 14px; height: 14px;"></span>
                   Add Header
                 </button>
-                <button class="save-headers-btn" onclick="saveHeaders('${routeId}')" id="save-btn-${routeId}">
-                  <span class="iconify" data-icon="mdi:content-save" style="width: 14px; height: 14px;"></span>
-                  Save Headers
-                </button>
-                <button class="btn-add" onclick="loadHeaders('${routeId}')">
-                  <span class="iconify" data-icon="mdi:download" style="width: 14px; height: 14px;"></span>
-                  Load Saved
+                <button class="btn-add" onclick="openConfigModal()">
+                  <span class="iconify" data-icon="mdi:cog" style="width: 14px; height: 14px;"></span>
+                  Global Headers
                 </button>
               </div>
             </div>

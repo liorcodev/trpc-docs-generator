@@ -96,6 +96,72 @@ function getOptionalFields(schema: any, depth: number = 0): { name: string; exam
   return optionalFields;
 }
 
+/** A sample value for each string format Zod emits */
+const FORMAT_EXAMPLES: Record<string, string> = {
+  email: 'user@example.com',
+  uri: 'https://example.com',
+  'date-time': '2024-01-01T00:00:00.000Z',
+  date: '2024-01-01',
+  duration: 'P1D',
+  hostname: 'example.com',
+  ipv4: '192.168.1.1',
+  ipv6: '2001:db8::1',
+  cidrv4: '192.168.1.0/24',
+  cidrv6: '2001:db8::/32',
+  base64: 'aGVsbG8=',
+  base64url: 'aGVsbG8',
+  jwt: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl',
+  e164: '+14155552671',
+  cuid: 'cjld2cjxh0000qzrmn831i7rn',
+  cuid2: 'tz4a98xxat96iws9zmbrgj3a',
+  ulid: '01ARZ3NDEKTSV4RRFFQ69G5FAV',
+  nanoid: 'V1StGXR8_Z5jdHi6B-myT',
+  xid: '9m4e2mr0ui3e8a215n4g',
+  ksuid: '0ujtsYcgvSTl8PAuAdqWYSMnLOv',
+  emoji: '😀'
+};
+
+// Versioned validators such as z.uuidv7() share the "uuid" format and differ only by pattern
+const UUID_EXAMPLES = ['4', '7', '1', '6'].map(v => `123e4567-e89b-${v}2d3-a456-426614174000`);
+
+function exampleString(schema: any): string {
+  if (schema.format === 'uuid') {
+    const pattern = schema.pattern ? new RegExp(schema.pattern) : undefined;
+    return UUID_EXAMPLES.find(uuid => !pattern || pattern.test(uuid)) ?? UUID_EXAMPLES[0];
+  }
+  if (FORMAT_EXAMPLES[schema.format]) return FORMAT_EXAMPLES[schema.format];
+
+  const { minLength = 0, maxLength } = schema;
+  return 'string'.padEnd(minLength, 'string').slice(0, maxLength);
+}
+
+/** The number closest to 0 that satisfies the schema's bounds and `multipleOf` */
+function exampleNumber(schema: any): number {
+  const { type, minimum, maximum, exclusiveMinimum, exclusiveMaximum, multipleOf } = schema;
+  const isInteger = type === 'integer';
+  const fits = (n: number) =>
+    !(n < minimum || n > maximum || n <= exclusiveMinimum || n >= exclusiveMaximum);
+
+  let value = 0;
+  if (value < minimum) value = isInteger ? Math.ceil(minimum) : minimum;
+  if (value <= exclusiveMinimum) value = Math.floor(exclusiveMinimum) + 1;
+  if (value > maximum) value = isInteger ? Math.floor(maximum) : maximum;
+  if (value >= exclusiveMaximum) value = Math.ceil(exclusiveMaximum) - 1;
+
+  // Ranges narrower than 1, e.g. between 0 and 1
+  if (!fits(value)) {
+    value = ((minimum ?? exclusiveMinimum) + (maximum ?? exclusiveMaximum)) / 2;
+  }
+
+  if (multipleOf) {
+    const round = (n: number) => Number((n * multipleOf).toPrecision(12));
+    const up = round(Math.ceil(value / multipleOf));
+    value = fits(up) ? up : round(Math.floor(value / multipleOf));
+  }
+
+  return value;
+}
+
 function generateJSONExample(
   schema: any,
   depth: number = 0,
@@ -112,6 +178,14 @@ function generateJSONExample(
       return `"${schema.const}"`;
     }
     return JSON.stringify(schema.const);
+  }
+
+  if (schema.default !== undefined) {
+    return JSON.stringify(schema.default, null, 2).replace(/\n/g, `\n${indent}`);
+  }
+
+  if (Array.isArray(schema.enum) && schema.enum.length > 0) {
+    return JSON.stringify(schema.enum[0]);
   }
 
   // Handle allOf (intersections)
@@ -203,27 +277,18 @@ function generateJSONExample(
     case 'array': {
       if (schema.items) {
         const itemValue = generateJSONExample(schema.items, depth + 1, includeOptional);
-        return `[${itemValue}]`;
+        const length = Math.min(Math.max(schema.minItems ?? 1, 1), schema.maxItems ?? 10, 10);
+        return `[${Array(length).fill(itemValue).join(', ')}]`;
       }
       return '[]';
     }
 
-    case 'string': {
-      if (schema.enum && schema.enum.length > 0) {
-        return `"${schema.enum[0]}"`;
-      }
-      if (schema.format === 'date-time') {
-        return '"2024-01-01T00:00:00.000Z"';
-      }
-      if (schema.format === 'date') {
-        return '"2024-01-01"';
-      }
-      return '"string"';
-    }
+    case 'string':
+      return JSON.stringify(exampleString(schema));
 
     case 'number':
     case 'integer':
-      return '0';
+      return String(exampleNumber(schema));
 
     case 'boolean':
       return 'true';
@@ -426,9 +491,10 @@ function isZodDateSchema(zodSchema: unknown): boolean {
  * - Other unrepresentable types (transforms, functions) are silently mapped to {} instead of
  *   crashing, by passing unrepresentable: 'any'.
  * @param schema - Zod schema object
+ * @param io - Which side of the schema to describe: what the client sends or what it receives
  * @returns JSON schema as string or undefined if conversion fails
  */
-function zodSchemaToString(schema: unknown): string | undefined {
+function zodSchemaToString(schema: unknown, io: 'input' | 'output' = 'output'): string | undefined {
   if (!schema) return undefined;
   try {
     // Check if it has the toJSONSchema method (Zod v4+)
@@ -437,6 +503,7 @@ function zodSchemaToString(schema: unknown): string | undefined {
         .toJSONSchema;
       if (typeof toJSONSchema === 'function') {
         const jsonSchema = toJSONSchema.call(schema, {
+          io,
           // Don't throw on transforms/functions – fall back to an unconstrained schema instead.
           unrepresentable: 'any',
           override: (ctx: any) => {
@@ -456,6 +523,21 @@ function zodSchemaToString(schema: unknown): string | undefined {
     return undefined;
   }
   return undefined;
+}
+
+/**
+ * Convert a procedure's input validators into one JSON schema string. tRPC merges chained
+ * `.input()` calls, so several validators are combined with `allOf`.
+ */
+function inputSchemasToString(inputs: unknown[]): string | undefined {
+  const schemas = inputs
+    .map(input => zodSchemaToString(input, 'input'))
+    .filter((schema): schema is string => schema !== undefined);
+  if (schemas.length <= 1) return schemas[0];
+
+  const parsed = schemas.map(schema => JSON.parse(schema));
+  const allOf = parsed.flatMap(({ $schema, ...rest }) => rest.allOf ?? [rest]);
+  return JSON.stringify({ $schema: parsed[0].$schema, allOf }, null, 2);
 }
 
 /**
@@ -481,10 +563,7 @@ function traverseRouter(router: AnyRouter): RouteInfo[] {
 
       const type: ProcedureType = procDef.type || 'query';
 
-      const inputSchema =
-        procDef.inputs && procDef.inputs.length > 0
-          ? zodSchemaToString(procDef.inputs[procDef.inputs.length - 1])
-          : undefined;
+      const inputSchema = procDef.inputs ? inputSchemasToString(procDef.inputs) : undefined;
 
       const outputSchema = procDef.output ? zodSchemaToString(procDef.output) : undefined;
 
